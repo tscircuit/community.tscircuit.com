@@ -93,6 +93,7 @@ export function stripDiscordMarkdown(value: string): string {
 
 export function relativeTime(iso: string): string {
   const value = new Date(iso).getTime();
+  if (!Number.isFinite(value)) return "";
   const seconds = Math.round((value - Date.now()) / 1000);
   const formatter = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
   if (Math.abs(seconds) < 60) return formatter.format(seconds, "second");

@@ -87,8 +87,12 @@ const IMAGE_CONTENT_TYPES = new Set([
   "image/webp",
 ]);
 
-function inferredImageContentType(filename: string): string | null {
-  const extension = filename.toLowerCase().split(".").pop();
+export function inferredImageContentType(filename: string): string | null {
+  const slashIndex = Math.max(filename.lastIndexOf("/"), filename.lastIndexOf("\\"));
+  const baseName = slashIndex >= 0 ? filename.slice(slashIndex + 1) : filename;
+  const dotIndex = baseName.lastIndexOf(".");
+  if (dotIndex <= 0 || dotIndex === baseName.length - 1) return null;
+  const extension = baseName.slice(dotIndex + 1).toLowerCase();
   if (extension === "avif") return "image/avif";
   if (extension === "gif") return "image/gif";
   if (extension === "jpg" || extension === "jpeg") return "image/jpeg";
@@ -344,7 +348,9 @@ export async function isSyncDue(db: D1Database, minutes = 15): Promise<boolean> 
     .prepare("SELECT value FROM sync_state WHERE key = 'last_success'")
     .first<{ value: string }>();
   if (!row?.value) return true;
-  return Date.now() - new Date(row.value).getTime() >= minutes * 60 * 1000;
+  const lastSuccessMs = new Date(row.value).getTime();
+  if (!Number.isFinite(lastSuccessMs)) return true;
+  return Date.now() - lastSuccessMs >= minutes * 60 * 1000;
 }
 
 async function postBacklink(args: {
@@ -520,7 +526,16 @@ export async function syncDiscord(
           !currentFormat.has(thread.id) ||
           (shouldPost && !thread.thread_metadata?.archived && !linked.has(thread.id)),
       )
-      .sort((a, b) => (b.last_message_id ?? b.id).localeCompare(a.last_message_id ?? a.id));
+      .sort((a, b) => {
+        const aId = a.last_message_id ?? a.id;
+        const bId = b.last_message_id ?? b.id;
+        try {
+          const diff = BigInt(bId) - BigInt(aId);
+          return diff > 0n ? 1 : diff < 0n ? -1 : 0;
+        } catch {
+          return bId.localeCompare(aId);
+        }
+      });
     const parsedLimit = Number.parseInt(env.MAX_THREADS_PER_SYNC ?? "48", 10);
     const maxThreads = Number.isFinite(parsedLimit) ? Math.min(48, Math.max(1, parsedLimit)) : 48;
     const selected = candidates.slice(0, maxThreads);

@@ -44,8 +44,10 @@ const worker = {
     }
 
     if (url.pathname === "/api/sync") {
-      const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-      if (!env.ADMIN_SYNC_SECRET || supplied !== env.ADMIN_SYNC_SECRET) {
+      const authHeader = request.headers.get("authorization") ?? "";
+      const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader);
+      const secret = env.ADMIN_SYNC_SECRET?.trim();
+      if (!secret || !bearerMatch || bearerMatch[1].trim() !== secret) {
         return Response.json({ ok: false, error: "Unauthorized" }, { status: 401 });
       }
       const result = await syncDiscord(env, { force: true });
@@ -63,11 +65,12 @@ const worker = {
 
     const response = await handler.fetch(request, env, ctx);
     if (
-      url.pathname === "/" ||
-      url.pathname.startsWith("/thread/") ||
-      url.pathname === "/llms.txt" ||
-      url.pathname === "/robots.txt" ||
-      url.pathname === "/sitemap.xml"
+      response.ok &&
+      (url.pathname === "/" ||
+        url.pathname.startsWith("/thread/") ||
+        url.pathname === "/llms.txt" ||
+        url.pathname === "/robots.txt" ||
+        url.pathname === "/sitemap.xml")
     ) {
       const headers = new Headers(response.headers);
       headers.set(

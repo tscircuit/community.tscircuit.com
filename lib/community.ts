@@ -46,15 +46,19 @@ export async function getIndexData(filters: {
   await ensureSchema(db);
   const where: string[] = [];
   const bindings: string[] = [];
+  const escapeLike = (value: string) => value.replace(/[\\%_]/g, "\\$&");
   const query = filters.query?.trim().toLowerCase();
   if (query) {
-    where.push("(LOWER(title) LIKE ? OR search_text LIKE ? OR LOWER(excerpt) LIKE ?)");
-    const pattern = "%" + query.replace(/[%_]/g, "") + "%";
+    where.push(
+      "(LOWER(title) LIKE ? ESCAPE '\\' OR search_text LIKE ? ESCAPE '\\' OR LOWER(excerpt) LIKE ? ESCAPE '\\')",
+    );
+    const pattern = "%" + escapeLike(query) + "%";
     bindings.push(pattern, pattern, pattern);
   }
-  if (filters.tag) {
-    where.push("LOWER(tags_json) LIKE ?");
-    bindings.push("%" + filters.tag.toLowerCase().replace(/[%_]/g, "") + "%");
+  const tag = filters.tag?.trim().toLowerCase();
+  if (tag) {
+    where.push("LOWER(tags_json) LIKE ? ESCAPE '\\'");
+    bindings.push("%" + escapeLike(JSON.stringify(tag)) + "%");
   }
   if (filters.parent) {
     where.push("parent_name = ?");
@@ -144,7 +148,9 @@ export async function getPublicIndexEntries(
 }>> {
   const db = getBinding();
   await ensureSchema(db);
-  const safeLimit = Math.min(5000, Math.max(1, Math.trunc(limit)));
+  const safeLimit = Number.isFinite(limit)
+    ? Math.min(5000, Math.max(1, Math.trunc(limit)))
+    : 1000;
   const result = await db
     .prepare(
       "SELECT id, title, excerpt, parent_name, last_activity_at FROM threads ORDER BY last_activity_at DESC LIMIT ?",
